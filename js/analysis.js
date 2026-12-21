@@ -93,6 +93,36 @@ export function classifyGame(plies, evals) {
   });
 }
 
+const MAT = { q: 9, r: 5, b: 3, n: 3 };
+function nonPawnMaterial(fen) {
+  let t = 0;
+  for (const ch of fen.split(" ")[0]) t += MAT[ch.toLowerCase()] || 0;
+  return t;
+}
+
+/** Phase of each ply: "opening" (first 10 moves), "endgame" (little material left), else "middlegame". */
+export function phasesOf(plies) {
+  let endgame = false;
+  return plies.map((p, i) => {
+    if (!endgame && nonPawnMaterial(p.before) <= 26) endgame = true;
+    if (endgame) return "endgame";
+    return i < 20 ? "opening" : "middlegame";
+  });
+}
+
+export function phaseAccuracy(plies, classes) {
+  const ph = phasesOf(plies);
+  const out = { w: {}, b: {} };
+  for (const c of ["w", "b"]) for (const k of ["opening", "middlegame", "endgame"]) out[c][k] = { sum: 0, n: 0 };
+  plies.forEach((p, i) => {
+    const o = out[p.color][ph[i]];
+    o.sum += classes[i].accuracy;
+    o.n++;
+  });
+  for (const c of ["w", "b"]) for (const k of Object.keys(out[c])) out[c][k] = out[c][k].n ? out[c][k].sum / out[c][k].n : null;
+  return out;
+}
+
 export function summarize(plies, classes) {
   const out = {
     w: { acc: 0, n: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 },

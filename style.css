@@ -72,3 +72,15 @@ footer { padding: 10px 20px 24px; color: var(--muted); font-size: 12px; }
 .aiout { margin-top: 8px; font-size: 14px; white-space: pre-wrap; }
 .aiout.err { color: #ff9b94; }
 .ainote { margin-top: 8px; font-size: 11px; color: var(--muted); }
+
+.summary.phases { grid-template-columns: auto repeat(3, 1fr); }
+.moments { margin-top: 12px; }
+.moments .h { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.km { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+.km:hover { background: #34312d; }
+button.small { margin-top: 8px; padding: 5px 10px; font-size: 13px; }
+.rmsg { margin: 6px 0; min-height: 20px; } .rmsg.ok { color: var(--accent); font-weight: 600; }
+.rrow { display: flex; gap: 8px; }
+.dot { position: absolute; z-index: 2; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 85, 30, .45); pointer-events: none; }
+.dot.cap { width: 92%; height: 92%; background: none; border: 5px solid rgba(20, 85, 30, .45); }
+.sq[data-sq] { cursor: default; }
