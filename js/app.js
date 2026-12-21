@@ -1,0 +1,354 @@
+import { Chess } from "../vendor/chess.js";
+import { parsePgn, classifyGame, summarize, explainMove, formatEval, winPercent, LABELS } from "./analysis.js";
+import { Engine, analyzeGame } from "./engine.js";
+
+const $ = (id) => document.getElementById(id);
+const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+
+const state = {
+  game: null, // { headers, startFen, plies }
+  evals: null, // evals[i] for position i
+  classes: null,
+  ply: 0, // number of plies played (0 = start position)
+  flipped: false,
+  engine: null,
+  cancelled: false,
+  running: false,
+};
+
+// ---------- board ----------
+function fenAt(ply) {
+  if (!state.game) return new Chess().fen();
+  return ply === 0 ? state.game.startFen : state.game.plies[ply - 1].after;
+}
+
+function sqName(file, rank) {
+  return "abcdefgh"[file] + (rank + 1);
+}
+
+function renderBoard() {
+  const board = $("board");
+  const chess = new Chess(fenAt(state.ply));
+  const last = state.ply > 0 ? state.game.plies[state.ply - 1] : null;
+  const html = [];
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const file = state.flipped ? 7 - f : f;
+      const rank = state.flipped ? r : 7 - r;
+      const name = sqName(file, rank);
+      const piece = chess.get(name);
+      const light = (file + rank) % 2 === 1;
+      const hl = last && (last.from === name || last.to === name);
+      let inner = "";
+      if (piece) inner += `<span class="pc ${piece.color}">${GLYPH[piece.type]}</span>`;
+      if (f === 7) inner += `<span class="coord r">${rank + 1}</span>`;
+      if (r === 7) inner += `<span class="coord f">${"abcdefgh"[file]}</span>`;
+      if (last && last.to === name && state.classes) {
+        const c = state.classes[state.ply - 1].label;
+        if (c !== "best" && c !== "good") inner += `<span class="badge" style="background:${LABELS[c].color}">${LABELS[c].sym}</span>`;
+      }
+      html.push(`<div class="sq ${light ? "l" : "d"}${hl ? " hl" : ""}">${inner}</div>`);
+    }
+  }
+  board.innerHTML = html.join("");
+  renderArrow();
+  renderEvalBar();
+  renderPlayers();
+}
+
+function squareCenter(name) {
+  const file = "abcdefgh".indexOf(name[0]);
+  const rank = parseInt(name[1], 10) - 1;
+  const x = state.flipped ? 7 - file : file;
+  const y = state.flipped ? rank : 7 - rank;
+  return [x + 0.5, y + 0.5];
+}
+
+function renderArrow() {
+  const svg = $("arrows");
+  svg.innerHTML = "";
+  if (!state.classes || state.ply === 0) return;
+  const i = state.ply - 1;
+  const c = state.classes[i].label;
+  if (c === "best" || c === "good") return;
+  const best = state.evals[i].best;
+  if (!best) return;
+  const [x1, y1] = squareCenter(best.slice(0, 2));
+  const [x2, y2] = squareCenter(best.slice(2, 4));
+  const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const hx = x2 - ux * 0.32, hy = y2 - uy * 0.32;
+  svg.innerHTML =
+    `<line x1="${x1}" y1="${y1}" x2="${hx}" y2="${hy}" stroke="#7fb069" stroke-width="0.17" stroke-linecap="round" opacity="0.9"/>` +
+    `<polygon points="${x2},${y2} ${hx - uy * 0.2},${hy + ux * 0.2} ${hx + uy * 0.2},${hy - ux * 0.2}" fill="#7fb069" opacity="0.9"/>`;
+}
+
+function renderEvalBar() {
+  const bar = $("evalbar");
+  bar.classList.toggle("flipped", state.flipped);
+  let wp = 50, txt = "0.00";
+  if (state.evals && state.evals[state.ply]) {
+    const e = state.evals[state.ply];
+    wp = winPercent(e.cp);
+    txt = formatEval(e);
+  }
+  $("evalfill").style.height = wp + "%";
+  $("evaltext").textContent = txt;
+}
+
+function renderPlayers() {
+  const h = state.game ? state.game.headers : {};
+  const w = h.White || "White", b = h.Black || "Black";
+  const wl = `<span><b>${esc(w)}</b>${h.WhiteElo ? " (" + esc(h.WhiteElo) + ")" : ""} ⬜</span>`;
+  const bl = `<span><b>${esc(b)}</b>${h.BlackElo ? " (" + esc(h.BlackElo) + ")" : ""} ⬛</span>`;
+  const [top, bottom] = state.flipped ? [wl, bl] : [bl, wl];
+  $("topPlayer").innerHTML = top + (h.Result && !state.flipped ? `<span>${esc(h.Result)}</span>` : "");
+  $("bottomPlayer").innerHTML = bottom + (h.Result && state.flipped ? `<span>${esc(h.Result)}</span>` : "");
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// ---------- explanation + move list ----------
+function renderExplain() {
+  const box = $("explain");
+  if (!state.game) {
+    box.innerHTML = '<div class="t">No game loaded</div>Paste a PGN and press Analyze.';
+    return;
+  }
+  if (state.ply === 0) {
+    box.innerHTML = '<div class="t">Start position</div>Use ◀ ▶ or the arrow keys to step through the game.';
+    return;
+  }
+  const i = state.ply - 1;
+  const p = state.game.plies[i];
+  const num = Math.floor(i / 2) + 1;
+  const title = `${num}${p.color === "w" ? "." : "..."} ${p.san}`;
+  if (!state.classes || !state.evals[i + 1] || !state.evals[i]) {
+    box.innerHTML = `<div class="t">${esc(title)}</div>Not analysed yet.`;
+    return;
+  }
+  const c = state.classes[i];
+  const L = LABELS[c.label];
+  const lines = explainMove(p, c, state.evals[i], state.evals[i + 1]);
+  box.innerHTML =
+    `<div class="t"><span style="color:${L.color}">${esc(title)}${L.sym ? " " + L.sym : ""}</span> <span style="color:var(--muted);font-weight:400">${L.text}</span>` +
+    `<span class="ev">${formatEval(state.evals[i + 1])}</span></div><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+}
+
+function renderMoves() {
+  const wrap = $("moves");
+  if (!state.game) return;
+  const plies = state.game.plies;
+  const firstColor = plies[0].color;
+  const rows = [];
+  let i = 0;
+  const cell = (k) => {
+    if (k >= plies.length) return "<div></div>";
+    const c = state.classes && state.classes[k];
+    const L = c ? LABELS[c.label] : null;
+    return `<div class="m${state.ply === k + 1 ? " cur" : ""}" data-ply="${k + 1}"><span>${esc(plies[k].san)}</span><span class="s" style="color:${L ? L.color : "inherit"}">${L ? L.sym : ""}</span></div>`;
+  };
+  if (firstColor === "b") {
+    rows.push(`<div class="mv"><div class="num">1</div><div></div>${cell(0)}</div>`);
+    i = 1;
+  }
+  for (; i < plies.length; i += 2) {
+    const n = Math.floor((i + (firstColor === "b" ? 1 : 0)) / 2) + 1;
+    rows.push(`<div class="mv"><div class="num">${n}</div>${cell(i)}${cell(i + 1)}</div>`);
+  }
+  wrap.innerHTML = rows.join("");
+  const cur = wrap.querySelector(".cur");
+  if (cur) cur.scrollIntoView({ block: "nearest" });
+}
+
+function renderSummary() {
+  if (!state.classes) return;
+  const s = summarize(state.game.plies, state.classes);
+  const h = state.game.headers;
+  const row = (name, d) =>
+    `<div class="n">${esc(name)}</div><div>${d.acc.toFixed(0)}%</div><div>${d.best}</div><div style="color:${LABELS.inaccuracy.color}">${d.inaccuracy}</div><div style="color:${LABELS.mistake.color}">${d.mistake}</div><div style="color:${LABELS.blunder.color}">${d.blunder}</div>`;
+  $("summary").innerHTML =
+    `<div></div><div class="h">Accuracy</div><div class="h">Best</div><div class="h">Inacc.</div><div class="h">Mistakes</div><div class="h">Blunders</div>` +
+    row(h.White || "White", s.w) +
+    row(h.Black || "Black", s.b);
+}
+
+function drawGraph() {
+  const cv = $("graph");
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#1c1b19";
+  ctx.fillRect(0, 0, W, H);
+  if (!state.evals) return;
+  const n = state.evals.length;
+  const x = (i) => (n === 1 ? 0 : (i / (n - 1)) * W);
+  const y = (i) => H - (winPercent(state.evals[i].cp) / 100) * H;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let i = 0; i < n; i++) ctx.lineTo(x(i), y(i));
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fillStyle = "#d9d6d0";
+  ctx.fill();
+  ctx.strokeStyle = "#555";
+  ctx.beginPath();
+  ctx.moveTo(0, H / 2);
+  ctx.lineTo(W, H / 2);
+  ctx.stroke();
+  if (state.classes) {
+    state.classes.forEach((c, i) => {
+      if (c.label === "mistake" || c.label === "blunder" || c.label === "inaccuracy") {
+        ctx.fillStyle = LABELS[c.label].color;
+        ctx.beginPath();
+        ctx.arc(x(i + 1), y(i + 1), c.label === "blunder" ? 3.5 : 2.5, 0, 7);
+        ctx.fill();
+      }
+    });
+  }
+  ctx.strokeStyle = "#7fb069";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x(state.ply), 0);
+  ctx.lineTo(x(state.ply), H);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+
+function renderAll() {
+  renderBoard();
+  renderExplain();
+  renderMoves();
+  drawGraph();
+}
+
+function goto(ply) {
+  if (!state.game) return;
+  state.ply = Math.max(0, Math.min(state.game.plies.length, ply));
+  renderAll();
+}
+
+// ---------- analysis ----------
+function showError(msg) {
+  const e = $("error");
+  e.hidden = !msg;
+  e.textContent = msg || "";
+}
+
+function getEngine() {
+  if (state.engine) return state.engine;
+  const worker = new Worker("engine/stockfish-19-lite-single.js");
+  state.engine = new Engine(worker);
+  return state.engine;
+}
+
+async function analyze() {
+  if (state.running) return;
+  showError("");
+  let game;
+  try {
+    game = parsePgn($("pgn").value);
+  } catch (err) {
+    showError("Could not read this PGN: " + (err.message || err));
+    return;
+  }
+  state.game = game;
+  state.evals = null;
+  state.classes = null;
+  state.ply = 0;
+  $("resultPanel").hidden = true;
+  $("movesPanel").hidden = false;
+  renderAll();
+
+  const depth = parseInt($("depth").value, 10);
+  state.running = true;
+  state.cancelled = false;
+  $("analyze").disabled = true;
+  $("cancel").hidden = false;
+  $("progress").hidden = false;
+  try {
+    const engine = getEngine();
+    if (!engine.ready) {
+      $("progtext").textContent = "Loading engine…";
+      await engine.init();
+      engine.ready = true;
+    }
+    const evals = await analyzeGame(
+      engine,
+      game.startFen,
+      game.plies,
+      depth,
+      (done, total, partial) => {
+        $("progbar").style.width = (done / total) * 100 + "%";
+        $("progtext").textContent = `Analysing position ${done} / ${total}`;
+        state.evals = partial.slice();
+        if (state.ply < partial.length) renderEvalBar();
+      },
+      () => state.cancelled
+    );
+    if (evals) {
+      state.evals = evals;
+      state.classes = classifyGame(game.plies, evals);
+      $("resultPanel").hidden = false;
+      renderSummary();
+      // jump to the first big mistake, if any
+      const first = state.classes.findIndex((c) => c.label === "blunder" || c.label === "mistake");
+      state.ply = first >= 0 ? first + 1 : 0;
+      renderAll();
+    }
+  } catch (err) {
+    showError("Analysis failed: " + (err.message || err));
+  } finally {
+    state.running = false;
+    $("analyze").disabled = false;
+    $("cancel").hidden = true;
+    $("progress").hidden = true;
+  }
+}
+
+function cancel() {
+  state.cancelled = true;
+  if (state.engine) state.engine.stop();
+}
+
+// ---------- wiring ----------
+$("analyze").onclick = analyze;
+$("cancel").onclick = cancel;
+$("sample").onclick = () => {
+  $("pgn").value = `[Event "Opera Game"]
+[White "Paul Morphy"]
+[Black "Duke of Brunswick and Count Isouard"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
+};
+$("bStart").onclick = () => goto(0);
+$("bPrev").onclick = () => goto(state.ply - 1);
+$("bNext").onclick = () => goto(state.ply + 1);
+$("bEnd").onclick = () => state.game && goto(state.game.plies.length);
+$("bFlip").onclick = () => {
+  state.flipped = !state.flipped;
+  renderAll();
+};
+$("moves").onclick = (ev) => {
+  const el = ev.target.closest("[data-ply]");
+  if (el) goto(parseInt(el.dataset.ply, 10));
+};
+$("graph").onclick = (ev) => {
+  if (!state.evals) return;
+  const r = ev.target.getBoundingClientRect();
+  const frac = (ev.clientX - r.left) / r.width;
+  goto(Math.round(frac * (state.evals.length - 1)));
+};
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "TEXTAREA" || ev.target.tagName === "SELECT") return;
+  if (ev.key === "ArrowLeft") goto(state.ply - 1);
+  else if (ev.key === "ArrowRight") goto(state.ply + 1);
+  else if (ev.key === "Home") goto(0);
+  else if (ev.key === "End" && state.game) goto(state.game.plies.length);
+  else if (ev.key === "f" || ev.key === "F") $("bFlip").click();
+});
+
+renderAll();

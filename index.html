@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Analyzer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Game Analyzer</h1>
+  <span class="sub">Paste a PGN, Stockfish runs in your browser. Nothing is uploaded.</span>
+</header>
+
+<main>
+  <section class="left">
+    <div class="players" id="topPlayer"></div>
+    <div class="boardrow">
+      <div class="evalbar" id="evalbar" title="Evaluation"><div class="evalfill" id="evalfill"></div><span id="evaltext">0.00</span></div>
+      <div class="boardwrap">
+        <div class="board" id="board"></div>
+        <svg class="arrows" id="arrows" viewBox="0 0 8 8"></svg>
+      </div>
+    </div>
+    <div class="players" id="bottomPlayer"></div>
+    <div class="controls">
+      <button id="bStart" title="Start (Home)">⏮</button>
+      <button id="bPrev" title="Previous (←)">◀</button>
+      <button id="bNext" title="Next (→)">▶</button>
+      <button id="bEnd" title="End (End)">⏭</button>
+      <button id="bFlip" title="Flip board (F)">⇅</button>
+    </div>
+    <div class="explain" id="explain"></div>
+  </section>
+
+  <section class="right">
+    <div class="panel" id="importPanel">
+      <label for="pgn">PGN</label>
+      <textarea id="pgn" rows="5" placeholder="Paste your game PGN here (Chess.com: Share → PGN)"></textarea>
+      <div class="row">
+        <label>Depth
+          <select id="depth">
+            <option value="10">10 (fast)</option>
+            <option value="12" selected>12</option>
+            <option value="14">14</option>
+            <option value="16">16 (slow)</option>
+          </select>
+        </label>
+        <button id="analyze" class="primary">Analyze</button>
+        <button id="cancel" hidden>Cancel</button>
+        <button id="sample">Load sample</button>
+      </div>
+      <div class="progress" id="progress" hidden><div id="progbar"></div><span id="progtext"></span></div>
+      <div class="error" id="error" hidden></div>
+    </div>
+
+    <div class="panel" id="resultPanel" hidden>
+      <canvas id="graph" width="600" height="110"></canvas>
+      <div class="summary" id="summary"></div>
+    </div>
+
+    <div class="panel moves" id="movesPanel" hidden>
+      <div id="moves"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Engine: Stockfish 19 (lite, WebAssembly, GPLv3). Rules: chess.js. Accuracy uses the Lichess formula and is approximate.
+</footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
