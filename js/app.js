@@ -4,7 +4,21 @@ import { Engine, analyzeGame } from "./engine.js";
 import { MODELS, webgpuAvailable, loadModel, buildFacts, explain as aiExplain } from "./ai.js";
 
 const $ = (id) => document.getElementById(id);
-const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const PIECE_SETS = {
+  cburnett: "Classic (Lichess default)",
+  chessnut: "Chessnut",
+  merida: "Merida",
+  rhosgfx: "RhosGFX",
+  totoy: "Totoy",
+};
+function loadSet() {
+  try {
+    const v = localStorage.getItem("pieceSet");
+    if (v && PIECE_SETS[v]) return v;
+  } catch {}
+  return "cburnett";
+}
+let pieceSet = loadSet();
 
 const state = {
   game: null, // { headers, startFen, plies }
@@ -43,7 +57,7 @@ function renderBoard() {
       const light = (file + rank) % 2 === 1;
       const hl = last && (last.from === name || last.to === name);
       let inner = "";
-      if (piece) inner += `<span class="pc ${piece.color}">${GLYPH[piece.type]}</span>`;
+      if (piece) inner += `<img class="pc" draggable="false" alt="" src="pieces/${pieceSet}/${piece.color}${piece.type.toUpperCase()}.svg">`;
       if (f === 7) inner += `<span class="coord r">${rank + 1}</span>`;
       if (r === 7) inner += `<span class="coord f">${"abcdefgh"[file]}</span>`;
       if (last && last.to === name && state.classes) {
@@ -382,6 +396,15 @@ $("bStart").onclick = () => goto(0);
 $("bPrev").onclick = () => goto(state.ply - 1);
 $("bNext").onclick = () => goto(state.ply + 1);
 $("bEnd").onclick = () => state.game && goto(state.game.plies.length);
+for (const [k, v] of Object.entries(PIECE_SETS)) $("pieceSet").add(new Option(v, k));
+$("pieceSet").value = pieceSet;
+$("pieceSet").onchange = () => {
+  pieceSet = $("pieceSet").value;
+  try {
+    localStorage.setItem("pieceSet", pieceSet);
+  } catch {}
+  renderBoard();
+};
 $("bFlip").onclick = () => {
   state.flipped = !state.flipped;
   renderAll();
