@@ -64,3 +64,13 @@ label { font-size: 13px; color: var(--muted); }
 .mv .m .s { font-weight: 700; }
 footer { padding: 10px 20px 24px; color: var(--muted); font-size: 12px; }
 @media (max-width: 760px) { :root { --sq: 11.2vw; } main { padding: 4px 8px; } .left { width: 100%; } }
+
+.ai { margin: 8px 0 0 36px; background: var(--panel); border-radius: 8px; padding: 10px 12px; }
+.airow { display: flex; gap: 8px; flex-wrap: wrap; }
+.airow select { flex: 1; min-width: 160px; font-size: 13px; }
+.aiprog { margin-top: 8px; background: #1c1b19; border-radius: 6px; height: 18px; position: relative; overflow: hidden; }
+#aiProgBar { height: 100%; width: 0; background: #6aa0d8; transition: width .2s; }
+#aiProgText { position: absolute; inset: 0; text-align: center; font-size: 11px; line-height: 18px; white-space: nowrap; overflow: hidden; }
+.aiout { margin-top: 8px; font-size: 14px; white-space: pre-wrap; }
+.aiout.err { color: #ff9b94; }
+.ainote { margin-top: 8px; font-size: 11px; color: var(--muted); }

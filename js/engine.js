@@ -50,11 +50,11 @@ export class Engine {
       if (line.includes("lowerbound") || line.includes("upperbound")) return;
       const m = line.match(/ score (cp|mate) (-?\d+)/);
       if (!m) return;
-      const pv = line.match(/ pv (\S+)/);
+      const pv = line.match(/ pv (.+)$/);
       last = {
         cp: m[1] === "cp" ? parseInt(m[2], 10) : (parseInt(m[2], 10) > 0 ? 1 : -1) * (10000 - Math.abs(parseInt(m[2], 10))),
         mate: m[1] === "mate" ? parseInt(m[2], 10) : null,
-        pv: pv ? pv[1] : null,
+        pv: pv ? pv[1].trim().split(/\s+/).slice(0, 6) : [],
       };
     };
     this.listeners.add(onInfo);
@@ -66,7 +66,7 @@ export class Engine {
     const best = bm.split(" ")[1];
     if (!last) last = { cp: 0, mate: null };
     const w = toWhite(last, turn);
-    return { cp: w.cp, mate: w.mate, best: best && best !== "(none)" ? best : null };
+    return { cp: w.cp, mate: w.mate, best: best && best !== "(none)" ? best : null, pv: last.pv || [] };
   }
 
   stop() {

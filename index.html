@@ -32,6 +32,15 @@
       <button id="bFlip" title="Flip board (F)">⇅</button>
     </div>
     <div class="explain" id="explain"></div>
+    <div class="ai" id="ai">
+      <div class="airow">
+        <select id="aiModel" title="Model (runs in your browser)"></select>
+        <button id="aiBtn" class="primary" disabled>✨ Explain with AI</button>
+      </div>
+      <div class="aiprog" id="aiProg" hidden><div id="aiProgBar"></div><span id="aiProgText"></span></div>
+      <div class="aiout" id="aiOut"></div>
+      <div class="ainote">The AI runs on your own GPU (WebGPU). The first use downloads the model once; it is then cached by your browser. It only puts the engine's facts into words, so double-check it.</div>
+    </div>
   </section>
 
   <section class="right">

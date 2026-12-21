@@ -1,6 +1,7 @@
 import { Chess } from "../vendor/chess.js";
 import { parsePgn, classifyGame, summarize, explainMove, formatEval, winPercent, LABELS } from "./analysis.js";
 import { Engine, analyzeGame } from "./engine.js";
+import { MODELS, webgpuAvailable, loadModel, buildFacts, explain as aiExplain } from "./ai.js";
 
 const $ = (id) => document.getElementById(id);
 const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
@@ -14,6 +15,8 @@ const state = {
   engine: null,
   cancelled: false,
   running: false,
+  aiCache: new Map(),
+  aiBusy: false,
 };
 
 // ---------- board ----------
@@ -217,9 +220,56 @@ function drawGraph() {
   ctx.lineWidth = 1;
 }
 
+function renderAi() {
+  const out = $("aiOut");
+  out.classList.remove("err");
+  const ready = state.classes && state.ply > 0;
+  $("aiBtn").disabled = !ready || state.aiBusy;
+  out.textContent = ready && state.aiCache.has(state.ply) ? state.aiCache.get(state.ply) : "";
+}
+
+async function aiExplainCurrent() {
+  if (state.aiBusy || !state.classes || state.ply === 0) return;
+  const ply = state.ply;
+  const i = ply - 1;
+  const model = MODELS[$("aiModel").selectedIndex];
+  const out = $("aiOut");
+  state.aiBusy = true;
+  $("aiBtn").disabled = true;
+  out.classList.remove("err");
+  out.textContent = "";
+  try {
+    if (!webgpuAvailable()) throw new Error("This browser has no WebGPU. Use a recent Chrome or Edge on a computer.");
+    $("aiProg").hidden = false;
+    await loadModel(model, ({ progress, text }) => {
+      $("aiProgBar").style.width = Math.round(progress * 100) + "%";
+      $("aiProgText").textContent = text || "Loading model…";
+    });
+    $("aiProg").hidden = true;
+    const p = state.game.plies[i];
+    const rules = explainMove(p, state.classes[i], state.evals[i], state.evals[i + 1]);
+    const facts = buildFacts(p, state.classes[i], state.evals[i], state.evals[i + 1], rules, state.game.headers);
+    const text = await aiExplain(facts, (t) => {
+      if (state.ply === ply) out.textContent = t;
+    });
+    state.aiCache.set(ply, text);
+    if (state.ply === ply) out.textContent = text;
+  } catch (err) {
+    $("aiProg").hidden = true;
+    if (state.ply === ply) {
+      out.classList.add("err");
+      out.textContent = "AI failed: " + (err.message || err);
+    }
+  } finally {
+    state.aiBusy = false;
+    $("aiBtn").disabled = !(state.classes && state.ply > 0);
+  }
+}
+
 function renderAll() {
   renderBoard();
   renderExplain();
+  renderAi();
   renderMoves();
   drawGraph();
 }
@@ -257,6 +307,7 @@ async function analyze() {
   state.game = game;
   state.evals = null;
   state.classes = null;
+  state.aiCache = new Map();
   state.ply = 0;
   $("resultPanel").hidden = true;
   $("movesPanel").hidden = false;
@@ -314,6 +365,9 @@ function cancel() {
 }
 
 // ---------- wiring ----------
+MODELS.forEach((m) => $("aiModel").add(new Option(m.label, m.id)));
+$("aiModel").selectedIndex = 1;
+$("aiBtn").onclick = aiExplainCurrent;
 $("analyze").onclick = analyze;
 $("cancel").onclick = cancel;
 $("sample").onclick = () => {
