@@ -44,6 +44,86 @@ function sqName(file, rank) {
   return "abcdefgh"[file] + (rank + 1);
 }
 
+// ---------- animations ----------
+const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function animOn() {
+  try {
+    return !reduceMotion && localStorage.getItem("anim") !== "off";
+  } catch {
+    return !reduceMotion;
+  }
+}
+
+function pieceMap(chess) {
+  const m = {};
+  for (const row of chess.board()) for (const sq of row) if (sq) m[sq.square] = sq.color + sq.type;
+  return m;
+}
+
+function sqXY(name) {
+  const file = "abcdefgh".indexOf(name[0]);
+  const rank = parseInt(name[1], 10) - 1;
+  return [state.flipped ? 7 - file : file, state.flipped ? rank : 7 - rank];
+}
+
+/** Slide moved pieces from their old square, fade out captured ones. */
+function animateBoard(prev, next) {
+  const board = $("board");
+  const size = board.clientWidth / 8;
+  const appeared = Object.keys(next).filter((s) => prev[s] !== next[s]);
+  const gone = Object.keys(prev).filter((s) => prev[s] !== next[s]);
+  if (appeared.length === 0 || appeared.length > 4) return;
+  const freeGone = new Set(gone);
+  for (const to of appeared) {
+    const code = next[to];
+    const [tx, ty] = sqXY(to);
+    let best = null, bestD = 99;
+    for (const from of freeGone) {
+      if (prev[from] !== code) continue;
+      const [fx, fy] = sqXY(from);
+      const d = Math.abs(fx - tx) + Math.abs(fy - ty);
+      if (d < bestD) { bestD = d; best = from; }
+    }
+    const el = board.querySelector(`[data-sq="${to}"] .pc`);
+    if (!el) continue;
+    if (best) {
+      freeGone.delete(best);
+      const [fx, fy] = sqXY(best);
+      const dist = Math.hypot(fx - tx, fy - ty);
+      el.parentElement.style.zIndex = 5;
+      el.animate(
+        [{ transform: `translate(${(fx - tx) * size}px, ${(fy - ty) * size}px)` }, { transform: "translate(0,0)" }],
+        { duration: 110 + dist * 25, easing: "cubic-bezier(.2,.8,.3,1)" }
+      ).onfinish = () => (el.parentElement.style.zIndex = "");
+    } else {
+      el.animate([{ transform: "scale(.2)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { duration: 180, easing: "ease-out" });
+    }
+  }
+  // pieces that vanished without being moved (captured): fade a ghost out
+  for (const from of freeGone) {
+    const sqEl = board.querySelector(`[data-sq="${from}"]`);
+    if (!sqEl) continue;
+    const g = document.createElement("img");
+    g.className = "pc ghost";
+    g.src = `pieces/${pieceSet}/${prev[from][0]}${prev[from][1].toUpperCase()}.svg`;
+    sqEl.appendChild(g);
+    g.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.5)" }], { duration: 220, easing: "ease-in" }).onfinish = () => g.remove();
+  }
+}
+
+function shakeBoard() {
+  if (!animOn()) return;
+  $("board").animate(
+    [{ transform: "translateX(0)" }, { transform: "translateX(-7px)" }, { transform: "translateX(7px)" }, { transform: "translateX(-4px)" }, { transform: "translateX(0)" }],
+    { duration: 300 }
+  );
+}
+
+function flashBoard() {
+  if (!animOn()) return;
+  $("board").animate([{ boxShadow: "0 0 0 0 rgba(127,176,105,.9)" }, { boxShadow: "0 0 0 14px rgba(127,176,105,0)" }], { duration: 550, easing: "ease-out" });
+}
+
 function displayFen() {
   if (state.retry) return state.game.plies[state.retry.i].before;
   return fenAt(state.ply);
@@ -78,7 +158,12 @@ function renderBoard() {
       html.push(`<div class="sq ${light ? "l" : "d"}${hl || isSel ? " hl" : ""}" data-sq="${name}">${inner}</div>`);
     }
   }
+  const nextMap = pieceMap(chess);
   board.innerHTML = html.join("");
+  if (animOn() && state.prevMap && state.prevFlipped === state.flipped && state.prevSet === pieceSet) animateBoard(state.prevMap, nextMap);
+  state.prevMap = nextMap;
+  state.prevFlipped = state.flipped;
+  state.prevSet = pieceSet;
   renderArrow();
   renderEvalBar();
   renderPlayers();
@@ -219,8 +304,10 @@ async function retryTry(mv) {
     if (!state.retry || state.retry !== r) return;
     if (loss < 5) {
       r.solved = true;
+      flashBoard();
       r.msg = uci === before.best ? `✓ ${mv.san} is the engine's top move.` : `✓ ${mv.san} is a good move too.`;
     } else {
+      shakeBoard();
       r.msg = `✗ ${mv.san} still gives away about ${Math.round(loss)}% winning chances. Try again.`;
     }
   } catch (err) {
@@ -539,6 +626,14 @@ $("pieceSet").onchange = () => {
     localStorage.setItem("pieceSet", pieceSet);
   } catch {}
   renderBoard();
+};
+$("animToggle").checked = animOn();
+document.body.classList.toggle("noanim", !animOn());
+$("animToggle").onchange = () => {
+  try {
+    localStorage.setItem("anim", $("animToggle").checked ? "on" : "off");
+  } catch {}
+  document.body.classList.toggle("noanim", !$("animToggle").checked);
 };
 $("bFlip").onclick = () => {
   state.flipped = !state.flipped;

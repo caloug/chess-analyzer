@@ -84,3 +84,21 @@ button.small { margin-top: 8px; padding: 5px 10px; font-size: 13px; }
 .dot { position: absolute; z-index: 2; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 85, 30, .45); pointer-events: none; }
 .dot.cap { width: 92%; height: 92%; background: none; border: 5px solid rgba(20, 85, 30, .45); }
 .sq[data-sq] { cursor: default; }
+
+.pc.ghost { position: absolute; inset: 0; z-index: 4; }
+.tog { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.panel:not([hidden]) { animation: fadeUp .35s ease-out both; }
+.explain, .ai { animation: none; }
+.km, .mv .m, button { transition: background .15s, transform .1s; }
+button:active { transform: scale(.95); }
+.badge { animation: pop .3s cubic-bezier(.3,1.6,.5,1) both; }
+#arrows > * { animation: arrowIn .3s ease-out both; transform-origin: center; }
+.rmsg.ok { animation: okPulse .5s ease-out; }
+.evalfill { transition: height .35s cubic-bezier(.3,.9,.3,1); }
+.explain > * { animation: fadeUp .2s ease-out both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes arrowIn { from { opacity: 0; } to { opacity: .9; } }
+@keyframes okPulse { 0% { transform: scale(.9); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+body.noanim *, body.noanim *::before, body.noanim *::after { animation: none !important; transition: none !important; }
